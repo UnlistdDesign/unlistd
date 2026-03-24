@@ -1,0 +1,383 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          Role      @default(BIDDER)
+  verified      Boolean   @default(false)
+  trustScore    Int       @default(100)
+  ipHash        String?
+  userAgent     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts        Account[]
+  sessions        Session[]
+  listings        Listing[]
+  bids            Bid[]
+  comments        Comment[]
+  photos          Photo[]
+  notifications   Notification[]
+  verification    BidderVerification?
+  earnestDeposits EarnestDeposit[]
+  escrowAsBuyer   EscrowAccount[]    @relation("EscrowBuyer")
+  bankLinks       BankLink[]
+  watchers        Watcher[]
+}
+
+enum Role {
+  SELLER
+  BIDDER
+  ADMIN
+  COMMUNITY
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Listing {
+  id           String        @id @default(cuid())
+  address      String
+  city         String
+  state        String
+  zip          String
+  lat          Float?
+  lng          Float?
+  type         PropertyType  @default(SINGLE_FAMILY)
+  beds         Int
+  baths        Float
+  sqft         Int
+  yearBuilt    Int?
+  description  String
+  reservePrice Float
+  currentBid   Float         @default(0)
+  status       ListingStatus @default(PENDING)
+  auctionStart DateTime?
+  auctionEnd   DateTime?
+  sellerId     String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  seller          User             @relation(fields: [sellerId], references: [id])
+  bids            Bid[]
+  comments        Comment[]
+  photos          Photo[]
+  documents       Document[]
+  earnestDeposits EarnestDeposit[]
+  fraudAlerts     FraudAlert[]
+  escrowAccounts  EscrowAccount[]
+  activities      Activity[]
+  watchers        Watcher[]
+}
+
+enum PropertyType {
+  SINGLE_FAMILY
+  CONDO
+  TOWNHOUSE
+  MULTI_FAMILY
+  LAND
+}
+
+enum ListingStatus {
+  PENDING
+  ACTIVE
+  ENDED
+  SOLD
+}
+
+model Bid {
+  id          String   @id @default(cuid())
+  amount      Float
+  bidderId    String
+  listingId   String
+  timestamp   DateTime @default(now())
+  isWinning   Boolean  @default(false)
+  flagged     Boolean  @default(false)
+  flagReason  String?
+  ipHash      String?
+  userAgent   String?
+
+  bidder      User         @relation(fields: [bidderId], references: [id])
+  listing     Listing      @relation(fields: [listingId], references: [id])
+  fraudAlerts FraudAlert[]
+}
+
+model EarnestDeposit {
+  id               String        @id @default(cuid())
+  bidderId         String
+  listingId        String
+  amount           Float
+  stripePaymentId  String?
+  status           DepositStatus @default(PENDING)
+  createdAt        DateTime      @default(now())
+
+  bidder  User    @relation(fields: [bidderId], references: [id])
+  listing Listing @relation(fields: [listingId], references: [id])
+}
+
+enum DepositStatus {
+  PENDING
+  PAID
+  REFUNDED
+  FORFEITED
+}
+
+model Comment {
+  id        String      @id @default(cuid())
+  text      String
+  authorId  String
+  listingId String
+  parentId  String?
+  type      CommentType @default(COMMUNITY)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  author   User      @relation(fields: [authorId], references: [id])
+  listing  Listing   @relation(fields: [listingId], references: [id])
+  parent   Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
+  replies  Comment[] @relation("CommentReplies")
+}
+
+enum CommentType {
+  QUESTION
+  ANSWER
+  COMMUNITY
+}
+
+model Photo {
+  id           String   @id @default(cuid())
+  url          String
+  listingId    String
+  uploadedById String
+  caption      String?
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  listing    Listing @relation(fields: [listingId], references: [id])
+  uploadedBy User    @relation(fields: [uploadedById], references: [id])
+}
+
+model Document {
+  id         String       @id @default(cuid())
+  url        String
+  listingId  String
+  type       DocumentType
+  uploadedAt DateTime     @default(now())
+
+  listing Listing @relation(fields: [listingId], references: [id])
+}
+
+enum DocumentType {
+  INSPECTION
+  DISCLOSURE
+  TITLE_PRELIM
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model BidderVerification {
+  id                     String             @id @default(cuid())
+  userId                 String             @unique
+  status                 VerificationStatus @default(PENDING)
+  poaUrl                 String?
+  mortgagePreApprovalUrl String?
+  reviewedAt             DateTime?
+  reviewNotes            String?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+// ─── Fraud Detection ──────────────────────────────────────────────────────────
+
+model FraudAlert {
+  id          String   @id @default(cuid())
+  listingId   String
+  bidId       String?
+  alertType   String
+  severity    String   // "high" | "medium" | "low"
+  description String
+  evidence    String   // JSON string
+  timestamp   DateTime @default(now())
+  resolved    Boolean  @default(false)
+  resolvedBy  String?
+
+  listing Listing  @relation(fields: [listingId], references: [id])
+  bid     Bid?     @relation(fields: [bidId], references: [id])
+}
+
+model UserAssociation {
+  id              String   @id @default(cuid())
+  userId1         String
+  userId2         String
+  associationType String
+  confidence      Int
+  evidence        String?
+  detectedAt      DateTime @default(now())
+}
+
+// ─── Escrow ───────────────────────────────────────────────────────────────────
+
+model EscrowAccount {
+  id                    String   @id @default(cuid())
+  listingId             String
+  buyerId               String
+  sellerId              String
+  escrowProvider        String   @default("Unlistd Escrow Services")
+  escrowAccountNumber   String
+  status                String   @default("pending")
+  earnestMoneyAmount    Float
+  earnestMoneyReceivedAt DateTime?
+  totalPurchasePrice    Float
+  closingDate           DateTime?
+  disbursementDate      DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  notes                 String?
+  stripeCustomerId      String?
+
+  listing      Listing            @relation(fields: [listingId], references: [id])
+  buyer        User               @relation("EscrowBuyer", fields: [buyerId], references: [id])
+  transactions EscrowTransaction[]
+}
+
+model EscrowTransaction {
+  id               String   @id @default(cuid())
+  escrowAccountId  String
+  transactionType  String
+  amount           Float
+  fromParty        String
+  toParty          String
+  status           String   @default("pending")
+  referenceNumber  String
+  description      String
+  timestamp        DateTime @default(now())
+  stripePaymentId  String?
+
+  escrowAccount EscrowAccount @relation(fields: [escrowAccountId], references: [id])
+}
+
+// ─── Bank / Fund Verification ─────────────────────────────────────────────────
+
+model BankLink {
+  id                 String   @id @default(cuid())
+  userId             String
+  institutionName    String
+  institutionId      String
+  accountType        String
+  accountMask        String
+  availableBalance   Float?
+  currentBalance     Float?
+  verificationStatus String   @default("pending")
+  linkedAt           DateTime @default(now())
+  lastVerifiedAt     DateTime?
+  plaidAccessToken   String?
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+// ─── Activity / Notifications ─────────────────────────────────────────────────
+
+model Activity {
+  id           String   @id @default(cuid())
+  listingId    String
+  activityType String
+  actorName    String
+  title        String
+  description  String
+  linkPath     String
+  linkLabel    String
+  metadata     String?
+  timestamp    DateTime @default(now())
+
+  listing   Listing    @relation(fields: [listingId], references: [id])
+  emailLogs EmailLog[]
+}
+
+model EmailLog {
+  id             String   @id @default(cuid())
+  recipientEmail String
+  recipientName  String
+  subject        String
+  body           String
+  listingId      String?
+  activityId     String?
+  sentAt         DateTime @default(now())
+  status         String   @default("sent")
+
+  activity Activity? @relation(fields: [activityId], references: [id])
+}
+
+// ─── Watchers ─────────────────────────────────────────────────────────────────
+
+model Watcher {
+  id                 String   @id @default(cuid())
+  userId             String
+  listingId          String
+  emailNotifications Boolean  @default(true)
+  addedAt            DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id])
+  listing Listing @relation(fields: [listingId], references: [id])
+
+  @@unique([userId, listingId])
+}
